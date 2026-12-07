@@ -36,12 +36,25 @@ esp_err_t rotate_rgb565_180(camera_fb_t& frame) {
     return ESP_OK;
 }
 
-ReusableImageBuffers::~ReusableImageBuffers() { heap_caps_free(crop_); heap_caps_free(jpeg_); }
+ReusableImageBuffers::~ReusableImageBuffers() { release_storage(); }
+void ReusableImageBuffers::release_storage() {
+    release_crop();
+    release_jpeg();
+    heap_caps_free(crop_);
+    heap_caps_free(jpeg_);
+    crop_ = nullptr;
+    jpeg_ = nullptr;
+}
 esp_err_t ReusableImageBuffers::initialize() {
     if (crop_ && jpeg_) return ESP_OK;
+    release_storage();
     crop_ = static_cast<uint8_t*>(heap_caps_malloc(board::MAX_CROP_RGB565_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
     jpeg_ = static_cast<uint8_t*>(heap_caps_malloc(board::MAX_JPEG_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-    if (!crop_ || !jpeg_) { ESP_LOGE(TAG, "PSRAM reusable buffer allocation failed"); return ESP_ERR_NO_MEM; }
+    if (!crop_ || !jpeg_) {
+        release_storage();
+        ESP_LOGE(TAG, "PSRAM reusable buffer allocation failed");
+        return ESP_ERR_NO_MEM;
+    }
     ESP_LOGI(TAG, "reusable PSRAM buffers crop=%u jpeg=%u", static_cast<unsigned>(board::MAX_CROP_RGB565_BYTES), static_cast<unsigned>(board::MAX_JPEG_BYTES));
     return ESP_OK;
 }

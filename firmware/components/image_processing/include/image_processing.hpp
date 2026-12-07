@@ -16,6 +16,7 @@ class ReusableImageBuffers {
 public:
     ~ReusableImageBuffers();
     esp_err_t initialize();
+    void release_storage();
     esp_err_t copy_crop(const camera_fb_t& source, const FaceBox& box, BufferView& crop);
     esp_err_t encode_jpeg(const BufferView& crop, BufferView& jpeg);
     void release_crop();

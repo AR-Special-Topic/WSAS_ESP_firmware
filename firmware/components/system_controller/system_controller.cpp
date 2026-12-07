@@ -191,6 +191,10 @@ void SystemController::pipeline_task() {
             }
         }
         const uint32_t image = next_image_id_++;
+        if (buffers_.initialize() != ESP_OK) {
+            recover(r, image, protocol::ErrorCode::CropAllocation);
+            continue;
+        }
         const uint32_t capture_attempts = 1U + static_cast<uint32_t>(board::FACE_DETECTION_MAX_RECAPTURES);
         board::set_status_led(true);
 

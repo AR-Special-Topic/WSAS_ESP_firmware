@@ -135,6 +135,7 @@ void SystemController::process_ppfr(const CaptureRequest& request, uint32_t imag
         // XGA RGB888 exceeds the PSRAM available while both camera frame buffers are live.
         // The shared trigger task is the only camera owner. Restore lazily on the next live capture.
         camera_.shutdown();
+        buffers_.release_storage();
         // Keep the contiguous XGA decode allocation across replay requests because
         // model and JPEG work buffers can split the freed region later.
         if (!ppfr_replay_rgb_) ppfr_replay_rgb_ = psram(SOURCE_BYTES).release();
