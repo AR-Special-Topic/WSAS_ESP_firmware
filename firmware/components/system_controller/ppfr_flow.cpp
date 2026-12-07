@@ -57,12 +57,10 @@ uint32_t get32(const uint8_t* data) {
     return uint32_t(data[0]) | uint32_t(data[1]) << 8 | uint32_t(data[2]) << 16 | uint32_t(data[3]) << 24;
 }
 
-ErrorCode replay(const CaptureRequest& request, Bytes& rgb, dl::image::img_t& frame,
+ErrorCode replay(const CaptureRequest& request, uint8_t* rgb, dl::image::img_t& frame,
                  std::array<uint32_t, 10>& times) {
     char path[32];
     std::snprintf(path, sizeof(path), "/sd/PPFR3/%03u.JPG", static_cast<unsigned>(request.ppfr_sample));
-    rgb = psram(SOURCE_BYTES);
-    if (!rgb) return ErrorCode::PpfrAllocation;
     Bytes jpeg(nullptr, heap_caps_free);
     size_t length = 0;
     const auto read = timed(times[0], [&] {
@@ -78,7 +76,7 @@ ErrorCode replay(const CaptureRequest& request, Bytes& rgb, dl::image::img_t& fr
     });
     if (read != ErrorCode::None) return read;
     const auto* decode = timed(times[1], [&] {
-        return ppfr::decode_jpeg(jpeg.get(), length, rgb.get(), SOURCE_BYTES, false, frame);
+        return ppfr::decode_jpeg(jpeg.get(), length, rgb, SOURCE_BYTES, false, frame);
     });
     if (std::strcmp(decode, "ok")) {
         ESP_LOGW(TAG, "SD replay decode sample=%u status=%s", request.ppfr_sample, decode);
@@ -93,11 +91,16 @@ ErrorCode replay(const CaptureRequest& request, Bytes& rgb, dl::image::img_t& fr
             ? ppfr::transpose_workspace_bytes(size_t(frame.width) * frame.height) : 0;
         auto scratch = transpose ? psram(scratch_size) : Bytes(nullptr, heap_caps_free);
         if (transpose && !scratch) return ErrorCode::PpfrAllocation;
-        return ppfr::orient_rgb(rgb.get(), frame.width, frame.height, exif.value,
+        return ppfr::orient_rgb(rgb, frame.width, frame.height, exif.value,
                                 scratch.get(), scratch_size) ? ErrorCode::None : ErrorCode::PpfrOrientation;
     });
     return oriented;
 }
+}
+
+void SystemController::release_ppfr_replay_buffer() {
+    heap_caps_free(ppfr_replay_rgb_);
+    ppfr_replay_rgb_ = nullptr;
 }
 
 void SystemController::process_ppfr(const CaptureRequest& request, uint32_t image) {
@@ -128,14 +131,24 @@ void SystemController::process_ppfr(const CaptureRequest& request, uint32_t imag
     base_times.fill(NA);
     dl::image::img_t frame{};
     FrameLease lease;
-    Bytes rgb(nullptr, heap_caps_free);
     if (request.ppfr_sample) {
         // XGA RGB888 exceeds the PSRAM available while both camera frame buffers are live.
         // The shared trigger task is the only camera owner. Restore lazily on the next live capture.
         camera_.shutdown();
-        const auto status = replay(request, rgb, frame, base_times);
+        // Keep the contiguous XGA decode allocation across replay requests because
+        // model and JPEG work buffers can split the freed region later.
+        if (!ppfr_replay_rgb_) ppfr_replay_rgb_ = psram(SOURCE_BYTES).release();
+        if (!ppfr_replay_rgb_) {
+            ESP_LOGE(TAG, "replay buffer allocation failed bytes=%u largest=%u",
+                     static_cast<unsigned>(SOURCE_BYTES),
+                     static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)));
+            error(ErrorCode::PpfrAllocation);
+            return;
+        }
+        const auto status = replay(request, ppfr_replay_rgb_, frame, base_times);
         if (status != ErrorCode::None) { error(status); return; }
     } else {
+        release_ppfr_replay_buffer();
         if (camera_.initialize() != ESP_OK) { error(ErrorCode::CameraInit); return; }
         lease = timed(base_times[0], [&] { return camera_.capture(); });
         if (!lease) { error(ErrorCode::CaptureFailed); camera_.reinitialize(); return; }
@@ -158,9 +171,16 @@ void SystemController::process_ppfr(const CaptureRequest& request, uint32_t imag
     const bool c6 = (request.ppfr_mode & 2) != 0;
     auto work_mem = c6 ? psram(sizeof(ppfr::c6::Workspace)) : Bytes(nullptr, heap_caps_free);
     auto c6_bytes = c6 ? psram(ppfr::c6::payload_size) : Bytes(nullptr, heap_caps_free);
-    if (!aligned || (c6 && (!work_mem || !c6_bytes))) { error(ErrorCode::PpfrAllocation); return; }
+    if (!aligned || (c6 && (!work_mem || !c6_bytes))) {
+        ESP_LOGE(TAG, "encoding buffer allocation failed aligned=%d workspace=%d payload=%d",
+                 bool(aligned), bool(work_mem), bool(c6_bytes));
+        error(ErrorCode::PpfrAllocation);
+        return;
+    }
     auto* work = c6 ? new (work_mem.get()) ppfr::c6::Workspace : nullptr;
     unsigned delivered = 0, failed = 0;
+    const auto nimble_level = esp_log_level_get("NimBLE");
+    esp_log_level_set("NimBLE", ESP_LOG_WARN);
     const auto total = static_cast<uint16_t>(faces.size());
     for (uint16_t index = 0; index < total && ble_.connected() && generation == ble_.connection_generation(); ++index) {
         const uint32_t face = (uint32_t(total) << 16) | index;
@@ -290,5 +310,6 @@ void SystemController::process_ppfr(const CaptureRequest& request, uint32_t imag
                  static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
     }
     complete(delivered, failed);
+    esp_log_level_set("NimBLE", nimble_level);
 }
 }

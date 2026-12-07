@@ -174,6 +174,7 @@ void SystemController::pipeline_task() {
             esp_task_wdt_reset();
             continue;
         }
+        release_ppfr_replay_buffer();
         if (r.has_event) {
             // Publish the association from the pipeline task before any image packet.
             // The EventManager may publish the same OPEN; clients accept it idempotently.

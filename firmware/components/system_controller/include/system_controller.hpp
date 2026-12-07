@@ -45,6 +45,7 @@ private:
     static void ble_event_task_entry(void* arg);
     static void metrics_task_entry(void* arg);
     void pipeline_task();
+    void release_ppfr_replay_buffer();
     void process_ppfr(const CaptureRequest& request, uint32_t image);
     void ble_event_task();
     void metrics_task();
@@ -67,6 +68,7 @@ private:
     QueueHandle_t ppfr_ack_queue_{nullptr};
     FrontEnd ppfr_front_;
     bool ppfr_front_ready_{false};
+    uint8_t* ppfr_replay_rgb_{nullptr};
     void (*batch_observer_)(const FaceBatchResult&, void*){nullptr};
     void (*face_observer_)(const FaceAssociation&, void*){nullptr};
     void* event_observer_context_{nullptr};

@@ -75,6 +75,6 @@ direct_dependencies:
 - espressif/esp-dl
 - espressif/esp_new_jpeg
 - espressif/human_face_detect
-manifest_hash: 14f78964ebb6a99c8325c117ecf726bc60c595b6374efbbf91526760ccb98f2e
+manifest_hash: 4c6284d01dc032714c0bdda8d6522eac3092005d72de6ae549325173ded596f3
 target: esp32s3
 version: 3.0.0
