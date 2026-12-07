@@ -64,6 +64,10 @@ SubmitResult TriggerService::submit_ble(uint32_t id) {
     if (id == 0 || (id & 0x80000000U)) return SubmitResult::InvalidClientId;
     return submit({id, TriggerSource::BleClient, esp_timer_get_time()});
 }
+SubmitResult TriggerService::submit_ppfr(const CaptureRequest& request) {
+    if (!request.request_id || request.request_id & 0x80000000U) return SubmitResult::InvalidClientId;
+    return submit(request);
+}
 uint32_t TriggerService::next_generated_id() {
     portENTER_CRITICAL(&mux_);
     const uint32_t id = 0x80000000U | (generated_counter_++ & 0x7FFFFFFFU);

@@ -21,6 +21,7 @@ class FaceDetectionService {
 public:
     ~FaceDetectionService();
     esp_err_t initialize();
+    HumanFaceDetect* native_detector() const { return detector_; }
     esp_err_t detect(const camera_fb_t& frame, std::vector<FaceBox>& results);
     static void sort_largest_first(std::vector<FaceBox>& results);
     static FaceBox expand_and_clamp(const FaceBox& box, int frame_width, int frame_height);

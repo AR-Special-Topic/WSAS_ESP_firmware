@@ -10,6 +10,11 @@ struct CaptureRequest {
     bool has_event{false};
     uint64_t event_id{0};
     uint8_t client_recaptures{0};
+    uint32_t ppfr_generation{0};
+    uint16_t ppfr_sample{0};
+    uint8_t ppfr_mode{0};
+    uint8_t ppfr_receiver{0};
+    bool ppfr_correctness{false};
 };
 inline const char* trigger_source_name(TriggerSource s) {
     switch (s) {

@@ -14,6 +14,7 @@ public:
     esp_err_t initialize(TriggerSubmitObserver observer = nullptr, void* observer_context = nullptr);
     bool receive(CaptureRequest& request, TickType_t wait);
     SubmitResult submit_ble(uint32_t request_id);
+    SubmitResult submit_ppfr(const CaptureRequest& request);
     SubmitResult submit_event(uint64_t event_id, uint32_t& request_id);
     SubmitResult submit_recapture(const CaptureRequest& previous, uint32_t& request_id);
     void complete();

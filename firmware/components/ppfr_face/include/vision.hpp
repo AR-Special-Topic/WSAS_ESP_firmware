@@ -12,9 +12,13 @@ struct FaceResult {
 };
 
 class FrontEnd {
-    std::unique_ptr<HumanFaceDetect> pico;
+    std::unique_ptr<HumanFaceDetect> owned_pico;
+    HumanFaceDetect* pico = nullptr;
     std::unique_ptr<human_face_detect::MNP> mnp;
 public:
-    bool init();
+    bool init(HumanFaceDetect* product_detector = nullptr);
+    std::vector<dl::detect::result_t> detect(const dl::image::img_t &frame);
+    const char *align_candidate(const dl::image::img_t &frame, const dl::detect::result_t &face,
+                                uint8_t *aligned, FaceResult &out);
     const char *align(const dl::image::img_t &frame, uint8_t *aligned, FaceResult &out);
 };

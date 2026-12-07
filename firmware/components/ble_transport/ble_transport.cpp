@@ -271,7 +271,9 @@ void BleTransport::sample_rssi(uint32_t image, int64_t now) {
     last_rssi_us_ = now;
 }
 esp_err_t BleTransport::send_image(uint32_t request, uint32_t image, const uint8_t* jpeg, size_t len,
-                                   uint16_t face_index, uint16_t face_count) {
+                                   uint16_t face_index, uint16_t face_count, uint8_t ppfr_profile,
+                                   uint32_t expected_generation) {
+    const uint32_t generation = expected_generation ? expected_generation : connection_generation();
     if (!connected_) return ESP_ERR_INVALID_STATE;
     if (!image_subscribed_) return ESP_ERR_NOT_FOUND;
     const size_t chunk = chunk_payload_size(); if (!chunk || !jpeg || !len || len > board::MAX_JPEG_BYTES) return ESP_ERR_INVALID_SIZE;
@@ -283,23 +285,25 @@ esp_err_t BleTransport::send_image(uint32_t request, uint32_t image, const uint8
         ? (static_cast<uint32_t>(face_count) << 16) | face_index
         : 0;
     const uint16_t total = static_cast<uint16_t>((len + chunk - 1) / chunk); const uint32_t image_crc = protocol::crc32(jpeg, len);
-    uint8_t meta[8]; for (int i=0;i<4;++i) { meta[i]=static_cast<uint8_t>(len>>(8*i)); meta[4+i]=static_cast<uint8_t>(image_crc>>(8*i)); }
-    esp_err_t err = send_event(protocol::MessageType::ImageBegin, request, image, meta, sizeof(meta),
-                               sequence_flags, sequence_metadata); if (err != ESP_OK) return err;
+    uint8_t meta[10]{0,0,0,0,0,0,0,0,1,ppfr_profile}; for (int i=0;i<4;++i) { meta[i]=static_cast<uint8_t>(len>>(8*i)); meta[4+i]=static_cast<uint8_t>(image_crc>>(8*i)); }
+    const size_t meta_length = ppfr_profile ? sizeof(meta) : 8;
+    esp_err_t err = send_event(ppfr_profile ? protocol::MessageType::PpfrBegin : protocol::MessageType::ImageBegin,
+                               request, image, meta, meta_length, sequence_flags, sequence_metadata, generation); if (err != ESP_OK) return err;
     transferring_ = true; metrics_.reset_rssi(); const int64_t started = esp_timer_get_time();
-    for (uint16_t i = 0; i < total && connected_; ++i) {
+    for (uint16_t i = 0; i < total && connected_ && generation == connection_generation(); ++i) {
         if (esp_timer_get_time() - started > 15'000'000) { err = ESP_ERR_TIMEOUT; break; }
         const size_t offset = static_cast<size_t>(i) * chunk; const size_t n = std::min(chunk, len - offset);
-        protocol::PacketHeader h{}; h.message_type = protocol::MessageType::ImageChunk; h.request_id = request; h.image_id = image;
+        protocol::PacketHeader h{}; h.message_type = ppfr_profile ? protocol::MessageType::PpfrChunk : protocol::MessageType::ImageChunk;
+        if (ppfr_profile) { h.flags = sequence_flags; h.reserved = sequence_metadata; } h.request_id = request; h.image_id = image;
         h.payload_length = n; h.chunk_index = i; h.total_chunks = total;
-        err = make_and_notify(image_handle, h, jpeg + offset); if (err != ESP_OK) break;
+        err = make_and_notify(image_handle, h, jpeg + offset, generation); if (err != ESP_OK) break;
         sample_rssi(image, esp_timer_get_time()); vTaskDelay(1);
     }
     transferring_ = false;
-    if (!connected_) err = ESP_ERR_INVALID_STATE;
-    if (err == ESP_OK && connected_) {
-        err = send_event(protocol::MessageType::ImageEnd, request, image, meta, sizeof(meta),
-                         sequence_flags, sequence_metadata);
+    if (!connected_ || generation != connection_generation()) err = ESP_ERR_INVALID_STATE;
+    if (err == ESP_OK) {
+        err = send_event(ppfr_profile ? protocol::MessageType::PpfrEnd : protocol::MessageType::ImageEnd,
+                         request, image, meta, meta_length, sequence_flags, sequence_metadata, generation);
     }
     const double ms = (esp_timer_get_time() - started) / 1000.0;
     metrics_.emit(image, "ble_transfer_ms", ms, "ms"); metrics_.emit(image, "image_bytes", len, "bytes");

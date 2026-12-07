@@ -38,7 +38,8 @@ public:
                          uint16_t flags = 0, uint32_t reserved = 0,
                          uint32_t expected_generation = 0);
     esp_err_t send_image(uint32_t request_id, uint32_t image_id, const uint8_t* jpeg, size_t length,
-                         uint16_t face_index = 0, uint16_t face_count = 0);
+                         uint16_t face_index = 0, uint16_t face_count = 0,
+                         uint8_t ppfr_profile = 0, uint32_t expected_generation = 0);
     bool connected() const { return connected_; }
     uint32_t connection_generation() const { return connection_generation_.load(); }
     void set_event_association_enabled(bool enabled) { event_association_enabled_ = enabled; }

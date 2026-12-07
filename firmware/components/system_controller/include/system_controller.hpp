@@ -12,6 +12,7 @@
 #include "metrics_service.hpp"
 #include "state_machine.hpp"
 #include "trigger_service.hpp"
+#include "vision.hpp"
 
 namespace demo {
 class SystemController {
@@ -36,7 +37,7 @@ public:
     esp_err_t send_sd_export_status(uint32_t request_id, const uint8_t* payload, size_t length);
 private:
     esp_err_t (*vad_handler_)(bool){nullptr};
-    struct RxPacket { uint16_t length; uint32_t connection_generation; uint8_t data[256]; };
+    struct RxPacket { uint16_t length; uint32_t connection_generation; int64_t received_at_us; uint8_t data[256]; };
     static void rx_control(const uint8_t* data, size_t length, void* context);
     static void rx_result(const uint8_t* data, size_t length, void* context);
     static void on_button_submission(const CaptureRequest& request, SubmitResult result, void* context);
@@ -44,6 +45,7 @@ private:
     static void ble_event_task_entry(void* arg);
     static void metrics_task_entry(void* arg);
     void pipeline_task();
+    void process_ppfr(const CaptureRequest& request, uint32_t image);
     void ble_event_task();
     void metrics_task();
     void enqueue_rx(const uint8_t* data, size_t length);
@@ -62,6 +64,9 @@ private:
     CameraService camera_; FaceDetectionService detector_; ReusableImageBuffers buffers_; StateMachine state_;
     QueueHandle_t rx_queue_{nullptr}; QueueHandle_t result_queue_{nullptr};
     uint32_t next_image_id_{1};
+    QueueHandle_t ppfr_ack_queue_{nullptr};
+    FrontEnd ppfr_front_;
+    bool ppfr_front_ready_{false};
     void (*batch_observer_)(const FaceBatchResult&, void*){nullptr};
     void (*face_observer_)(const FaceAssociation&, void*){nullptr};
     void* event_observer_context_{nullptr};

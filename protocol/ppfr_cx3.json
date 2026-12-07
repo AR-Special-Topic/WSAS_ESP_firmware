@@ -1,0 +1,341 @@
+{
+  "version": 1,
+  "outer_protocol": 2,
+  "header_length": 32,
+  "magic": "FACE",
+  "messages": {
+    "GET_CAPABILITIES": 25,
+    "CAPABILITIES": 26,
+    "RECOGNITION_REQUEST": 27,
+    "RECOGNITION_ACCEPTED": 28,
+    "FACE_PAYLOAD_BEGIN": 29,
+    "FACE_PAYLOAD_CHUNK": 30,
+    "FACE_PAYLOAD_END": 31,
+    "PAYLOAD_RECEIVED_ACK": 32,
+    "RECOGNITION_DONE_ACK": 33,
+    "REQUEST_COMPLETE": 34,
+    "REQUEST_ERROR": 35,
+    "FACE_METRICS": 36
+  },
+  "sources": {
+    "CAMERA_LIVE": 0,
+    "SD_REPLAY": 1
+  },
+  "source_sample_id": "uint16 1..28 for SD, 0 for camera",
+  "request": "<BBBBHH: version, mode, source, receiver, sample ID, options (0 performance / 1 local SD correctness)",
+  "capabilities": "<BBHH: version, mode mask, source mask, max SD ID",
+  "correlation": {
+    "request_id": "header.request_id",
+    "event_id": "header.image_id",
+    "face_id": "low 16 bits of header.reserved",
+    "face_count": "high 16 bits of header.reserved",
+    "chunk_sequence": "header.chunk_index / header.total_chunks"
+  },
+  "face_begin_end": "<IIBB: payload length, payload CRC32, version, representation",
+  "ack": {
+    "payload": "<I verified payload CRC32",
+    "recognition": "<B status 0 success / 1 unknown / 3 failed",
+    "transport_only": 0,
+    "full_reference_or_ios": 1,
+    "max_payload_attempts": 2,
+    "timeout_rule": "5 s after enqueue for payload, 25 s for recognition; drop on disconnect"
+  },
+  "complete": "<HH: delivered faces, failed faces; both zero indicates no face",
+  "errors": {
+    "INVALID_PACKET": 1,
+    "UNSUPPORTED_VERSION": 2,
+    "BUSY": 4,
+    "DUPLICATE": 5,
+    "CAPTURE": 8,
+    "MODEL": 9,
+    "ENCODE": 12,
+    "TRANSFER": 15,
+    "ACK_TIMEOUT": 17,
+    "INFERENCE_TIMEOUT": 19,
+    "SD_IO": 27,
+    "UNSUPPORTED_MODE": 32,
+    "DECODE": 33,
+    "ORIENTATION": 34,
+    "MNP_REJECTION": 35,
+    "ALIGNMENT": 36,
+    "ALLOCATION": 37
+  },
+  "representations": {
+    "1": {
+      "name": "RGB_JPEG",
+      "decoded_shape": [
+        112,
+        112,
+        3
+      ],
+      "layout": "HWC",
+      "dtype": "uint8",
+      "payload_length": "variable"
+    },
+    "2": {
+      "name": "C6_FP16",
+      "shape": [
+        63,
+        14,
+        14
+      ],
+      "layout": "CHW",
+      "dtype": "ieee754-float16-le",
+      "payload_length": 24696
+    }
+  },
+  "modes": {
+    "00": {
+      "wire_id": 0,
+      "representation": 1,
+      "io": {
+        "input_name": "image",
+        "input_shape": [
+          1,
+          3,
+          112,
+          112
+        ],
+        "input_dtype": "float32",
+        "input_layout": "NCHW",
+        "representation": "RGB_aligned_112x112",
+        "outputs": [
+          {
+            "name": "embedding",
+            "shape": [
+              1,
+              512
+            ],
+            "dtype": "float32",
+            "semantics": "L2-normalized 512-D face embedding (eps=1e-6); dot(a,b) == cosine(a,b)"
+          }
+        ]
+      },
+      "model_hash": "3638b56c3e0a56b6bf6bbbf7105233ffc99730620e781fdfcb73730f433f2e07",
+      "status": [
+        "ACCURACY_GATE_PASS",
+        "MVP_DEFAULT_CANDIDATE",
+        "HARDWARE_VALIDATION_PENDING",
+        "COREML_NATIVE_VALIDATION_PENDING",
+        "PRIVACY_UNVERIFIED"
+      ]
+    },
+    "10": {
+      "wire_id": 2,
+      "representation": 2,
+      "io": {
+        "input_name": "c6_tensor",
+        "input_shape": [
+          1,
+          63,
+          14,
+          14
+        ],
+        "input_dtype": "float32",
+        "input_layout": "NCHW",
+        "representation": "C6_experimental_anchored_bdct_63x14x14",
+        "internal_interpolation": {
+          "mode": "bilinear",
+          "target_size": [
+            112,
+            112
+          ],
+          "align_corners": false
+        },
+        "outputs": [
+          {
+            "name": "embedding",
+            "shape": [
+              1,
+              512
+            ],
+            "dtype": "float32",
+            "semantics": "L2-normalized 512-D face embedding (eps=1e-6); dot(a,b) == cosine(a,b)"
+          }
+        ]
+      },
+      "model_hash": "04cc1762c93ebe07dd7f72a07cb16d0546e352531b4bbe1e6854c348c5a834a3",
+      "status": [
+        "EXPERIMENTAL",
+        "ACCURACY_GATE_FAIL",
+        "HARDWARE_VALIDATION_PENDING",
+        "COREML_NATIVE_VALIDATION_PENDING",
+        "PRIVACY_UNVERIFIED"
+      ]
+    },
+    "01": {
+      "wire_id": 1,
+      "representation": 1,
+      "io": {
+        "input_name": "image",
+        "input_shape": [
+          1,
+          3,
+          112,
+          112
+        ],
+        "input_dtype": "float32",
+        "input_layout": "NCHW",
+        "representation": "RGB_aligned_112x112",
+        "outputs": [
+          {
+            "name": "group_features",
+            "shape": [
+              1,
+              49,
+              16
+            ],
+            "dtype": "float32",
+            "semantics": "Unnormalized 49x16 spatial grouped features (row-major 7x7); L2-normalized per group inside SlerpFace SLERP"
+          },
+          {
+            "name": "group_weights",
+            "shape": [
+              1,
+              49
+            ],
+            "dtype": "float32",
+            "semantics": "Spatial softmax attention weights (non-negative, sum=1.0, row-major 7x7)"
+          }
+        ]
+      },
+      "model_hash": "b47f24bf654b20c326083b276b948f6829de77b4dda631197c46211b90a2eaa2",
+      "status": [
+        "EXPERIMENTAL",
+        "ACCURACY_GATE_FAIL",
+        "HARDWARE_VALIDATION_PENDING",
+        "COREML_NATIVE_VALIDATION_PENDING",
+        "PRIVACY_UNVERIFIED"
+      ]
+    },
+    "11": {
+      "wire_id": 3,
+      "representation": 2,
+      "io": {
+        "input_name": "c6_tensor",
+        "input_shape": [
+          1,
+          63,
+          14,
+          14
+        ],
+        "input_dtype": "float32",
+        "input_layout": "NCHW",
+        "representation": "C6_experimental_anchored_bdct_63x14x14",
+        "internal_interpolation": {
+          "mode": "bilinear",
+          "target_size": [
+            112,
+            112
+          ],
+          "align_corners": false
+        },
+        "outputs": [
+          {
+            "name": "group_features",
+            "shape": [
+              1,
+              49,
+              16
+            ],
+            "dtype": "float32",
+            "semantics": "Unnormalized 49x16 spatial grouped features (row-major 7x7); L2-normalized per group inside SlerpFace SLERP"
+          },
+          {
+            "name": "group_weights",
+            "shape": [
+              1,
+              49
+            ],
+            "dtype": "float32",
+            "semantics": "Spatial softmax attention weights (non-negative, sum=1.0, row-major 7x7)"
+          }
+        ]
+      },
+      "model_hash": "1075dc9c53faaf4f1d49aa6a3e771bd6fd87c62275140f55d1a05608e7161e8a",
+      "status": [
+        "EXPERIMENTAL",
+        "ACCURACY_GATE_FAIL",
+        "HARDWARE_VALIDATION_PENDING",
+        "COREML_NATIVE_VALIDATION_PENDING",
+        "PRIVACY_UNVERIFIED"
+      ]
+    }
+  },
+  "benchmark_reference": {
+    "schema_version": "ag4_hardware_benchmark_v1.0.0",
+    "non_equivalence_rule": "Python / NVIDIA L4 / Colab Xeon measurements from `results/ag3e/` MUST NEVER be reported as ESP32-S3 or iPhone hardware latency.",
+    "common_required_metadata": [
+      "device_model",
+      "os_or_sdk_version",
+      "runtime_or_compiler_version",
+      "mode_id",
+      "model_version_and_sha256",
+      "precision",
+      "compute_units",
+      "run_type (cold_start | warm_steady_state)",
+      "warmup_iterations",
+      "timed_iterations",
+      "timestamp_utc"
+    ],
+    "common_required_statistics": [
+      "mean_ms",
+      "median_ms",
+      "p95_ms",
+      "max_ms",
+      "error_rate",
+      "payload_bytes",
+      "peak_memory_kb_or_mb"
+    ],
+    "esp32_s3_stages": [
+      "camera_capture_ms",
+      "face_detection_ms",
+      "landmark_localization_ms",
+      "face_alignment_112x112_ms",
+      "c6_rgb_to_ycbcr_and_8x8_bdct_ms",
+      "c6_pruning_and_lut_selection_ms",
+      "c6_zscore_normalization_ms",
+      "c6_fp16_encoding_24696B_ms",
+      "ble_transmission_total_ms",
+      "ble_effective_throughput_kbps",
+      "peak_sram_kb",
+      "peak_psram_kb"
+    ],
+    "ios_stages": [
+      "jpeg_or_c6_fp16_tensor_decode_ms",
+      "coreml_inference_batch1_ms",
+      "grouping_output_extraction_ms",
+      "slerpface_enrollment_1_template_ms",
+      "slerpface_slerp_and_dropout_ms",
+      "matching_1to1_ms",
+      "gallery_search_ms_by_N",
+      "end_to_end_latency_ms",
+      "peak_memory_mb",
+      "thermal_state_before_after"
+    ],
+    "ios_required_gallery_sizes_N": [
+      10,
+      50,
+      100,
+      500,
+      1000
+    ],
+    "ios_required_compute_unit_configs": [
+      "ALL",
+      "CPU_AND_NE",
+      "CPU_AND_GPU",
+      "CPU_ONLY"
+    ]
+  },
+  "face_metrics_payload": "<10I: capture/SD read, JPEG decode, orientation, Pico, MNP, alignment, color, BDCT, normalization/gather, encoding durations in microseconds (UINT32_MAX = not applicable)",
+  "sources_sha256": {
+    "handoff/ag4/shared_specs/c6_preprocessing_contract.json": "f83bbbb4f28937dfa568c642dc7c0fb5cc0dd96bbcdd917c05c93eae16cf5d55",
+    "handoff/ag4/shared_specs/rgb_preprocessing_contract.json": "513616f9359e447d457768fc7cce8c9cdebbc0079679e70c3ab3db522be985f3",
+    "handoff/ag4/shared_specs/c6_tables/c6_lut_10x6x63.json": "fb0b65617285b6ef6ab7bfff6da8f5bba6debb6718230a1245d59d2e50eff6c3",
+    "handoff/ag4/shared_specs/c6_tables/tensor_normalization.json": "e0a694ac3889c6fe60100be58deb8dd9390c691903e8306fe17bcf299309d787",
+    "export/model_manifest.json": "8a5b64e3bf418c026aa00e901a3c5221d00b62a62ef3cd0fe3c6ecd42b82e268",
+    "export/sha256_manifest.json": "3d1527018607d34b8c518cd90c83cc2ea826eb16348cfd9737e4227052a3a6f2",
+    "handoff/ag4/deployment_thresholds.json": "934c3cf765156f6c4ed67314a504348c919be7a86104f8c20e1e37861a813ab9",
+    "handoff/ag4/benchmark_schema.json": "be2381a3010e2a18f50dfb07367757fb8745af66c974b186205935aaf48eb312"
+  }
+}

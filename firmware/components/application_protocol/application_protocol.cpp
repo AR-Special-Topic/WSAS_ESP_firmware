@@ -28,7 +28,7 @@ uint32_t crc32(const uint8_t* data, size_t length) {
     return crc ^ 0xFFFFFFFFU;
 }
 
-bool is_known_type(uint8_t value) { return value >= 1 && value <= 24; }
+bool is_known_type(uint8_t value) { return value >= 1 && value <= 36; }
 
 size_t encode_payload(const EventOpenPayload& v, uint8_t* p, size_t cap) {
     if (!prepare(p, cap, EVENT_OPEN_PAYLOAD_SIZE)) return 0;

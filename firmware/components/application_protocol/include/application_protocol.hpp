@@ -16,6 +16,9 @@ enum class MessageType : uint8_t {
     EventOpen = 15, EventAudioReady = 16, FaceBatchEnd = 17, EventComplete = 18,
     SdExportStart = 19, SdExportCancel = 20, SdExportGetStatus = 21, SdExportStatus = 22,
     VadSet = 23, VadStatus = 24,
+    PpfrGetCapabilities = 25, PpfrCapabilities = 26, PpfrRequest = 27, PpfrAccepted = 28,
+    PpfrBegin = 29, PpfrChunk = 30, PpfrEnd = 31, PpfrPayloadAck = 32, PpfrDone = 33,
+    PpfrComplete = 34, PpfrError = 35, PpfrMetrics = 36,
 };
 enum class Command : uint16_t { StartCapture = 1 };
 enum class StatusCode : uint8_t { Ok = 0, Unknown = 1, NoFace = 2, Failed = 3 };
@@ -41,7 +44,8 @@ enum class ErrorCode : uint16_t {
     StaleResult = 20, IncorrectImageId = 21, Internal = 22,
     SdUnavailable = 23, ExportBusy = 24, QuiesceTimeout = 25, WifiStartFailed = 26,
     SdIo = 27, InvalidSession = 28, AudioResumeFailed = 29, PathUnsupported = 30,
-    ExportExpired = 31,
+    ExportExpired = 31, PpfrMode = 32, PpfrDecode = 33, PpfrOrientation = 34,
+    PpfrMnp = 35, PpfrAlignment = 36, PpfrAllocation = 37,
 };
 enum FeatureFlag : uint32_t {
     ExternalButton = 1U << 0, BleTrigger = 1U << 1, FaceDetection = 1U << 2,

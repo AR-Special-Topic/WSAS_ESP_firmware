@@ -67,7 +67,8 @@ esp_err_t SystemController::send_sd_export_status(uint32_t request, const uint8_
 esp_err_t SystemController::initialize() {
     board::init_status_led(); ESP_RETURN_ON_ERROR(board::validate_hardware_resources(), TAG, "hardware validation failed");
     rx_queue_ = xQueueCreate(8, sizeof(RxPacket)); result_queue_ = xQueueCreate(2, sizeof(RxPacket));
-    ESP_RETURN_ON_FALSE(rx_queue_ && result_queue_, ESP_ERR_NO_MEM, TAG, "protocol queues unavailable");
+    ppfr_ack_queue_ = xQueueCreate(8, sizeof(RxPacket));
+    ESP_RETURN_ON_FALSE(rx_queue_ && result_queue_ && ppfr_ack_queue_, ESP_ERR_NO_MEM, TAG, "protocol queues unavailable");
     ESP_RETURN_ON_ERROR(buffers_.initialize(), TAG, "image buffers unavailable");
     ESP_RETURN_ON_ERROR(camera_.initialize(), TAG, "camera initialization failed");
     ESP_RETURN_ON_ERROR(detector_.initialize(), TAG, "detector load failed");
@@ -121,6 +122,7 @@ void SystemController::enqueue_rx(const uint8_t* d, size_t n) {
     RxPacket p{};
     p.length = static_cast<uint16_t>(n);
     p.connection_generation = ble_.connection_generation();
+    p.received_at_us = esp_timer_get_time();
     std::memcpy(p.data, d, n);
     if (xQueueSend(rx_queue_, &p, 0) != pdTRUE) metrics_.emit(0, "queue_congestion_count", 1, "count");
 }
@@ -166,6 +168,12 @@ void SystemController::pipeline_task() {
     esp_task_wdt_add(nullptr);
     while (true) {
         CaptureRequest r{}; if (!triggers_.receive(r, pdMS_TO_TICKS(1000))) { esp_task_wdt_reset(); continue; }
+        if (r.ppfr_generation) {
+            process_ppfr(r, next_image_id_++);
+            triggers_.complete();
+            esp_task_wdt_reset();
+            continue;
+        }
         if (r.has_event) {
             // Publish the association from the pipeline task before any image packet.
             // The EventManager may publish the same OPEN; clients accept it idempotently.
@@ -190,6 +198,10 @@ void SystemController::pipeline_task() {
         protocol::ErrorCode attempt_error = protocol::ErrorCode::None;
         for (uint32_t attempt = 1; attempt <= capture_attempts; ++attempt) {
             transition(SystemState::Capturing, r, image);
+            if (camera_.initialize() != ESP_OK) {
+                attempt_error = protocol::ErrorCode::CameraInit;
+                break;
+            }
             frame = camera_.capture();
             if (!frame) {
                 attempt_error = protocol::ErrorCode::CaptureFailed;
@@ -393,6 +405,48 @@ void SystemController::ble_event_task() {
         RxPacket p{}; if (xQueueReceive(rx_queue_, &p, portMAX_DELAY) != pdTRUE) continue;
         protocol::PacketHeader h{}; const uint8_t* payload{}; auto status = protocol::decode_packet(p.data, p.length, h, payload);
         if (status != protocol::DecodeStatus::Ok) { ESP_LOGW(TAG, "invalid BLE packet status=%d", static_cast<int>(status)); continue; }
+        if (p.connection_generation != ble_.connection_generation()) continue;
+        if (h.message_type == protocol::MessageType::PpfrPayloadAck ||
+            h.message_type == protocol::MessageType::PpfrDone) {
+            xQueueSend(ppfr_ack_queue_, &p, 0);
+            continue;
+        }
+        if (h.message_type == protocol::MessageType::PpfrGetCapabilities) {
+            constexpr uint8_t capabilities[]{1, 0x0F, 3, 0, 28, 0};
+            if (!h.payload_length)
+                ble_.send_event(protocol::MessageType::PpfrCapabilities, h.request_id, 0,
+                                capabilities, sizeof(capabilities), 0, 0, p.connection_generation);
+            continue;
+        }
+        if (h.message_type == protocol::MessageType::PpfrRequest) {
+            auto error = protocol::ErrorCode::None;
+            if (h.payload_length != 8 || h.image_id || h.reserved || h.flags) error = protocol::ErrorCode::InvalidPacket;
+            else if (payload[0] != 1) error = protocol::ErrorCode::UnsupportedVersion;
+            else if (payload[1] > 3) error = protocol::ErrorCode::PpfrMode;
+            else {
+                const uint16_t sample = read16(payload + 4);
+                const auto options = read16(payload + 6);
+                if (payload[2] > 1 || payload[3] > 1 || options > 1 || (!payload[2] && options) ||
+                    (payload[2] == 0 ? sample != 0 : sample == 0 || sample > 28))
+                    error = protocol::ErrorCode::InvalidPacket;
+                else if (!event_client_ready()) error = protocol::ErrorCode::NotifyNotSubscribed;
+                else {
+                    const CaptureRequest request{h.request_id, TriggerSource::BleClient, p.received_at_us,
+                                                 false, 0, 0, p.connection_generation, sample, payload[1], payload[3], options == 1};
+                    const auto result = triggers_.submit_ppfr(request);
+                    if (result == SubmitResult::Busy) error = protocol::ErrorCode::Busy;
+                    if (result == SubmitResult::Duplicate) error = protocol::ErrorCode::DuplicateRequest;
+                    if (result == SubmitResult::InvalidClientId) error = protocol::ErrorCode::InvalidPacket;
+                }
+            }
+            if (error != protocol::ErrorCode::None) {
+                const auto value = static_cast<uint16_t>(error);
+                const uint8_t bytes[]{static_cast<uint8_t>(value), static_cast<uint8_t>(value >> 8)};
+                ble_.send_event(protocol::MessageType::PpfrError, h.request_id, 0, bytes, sizeof(bytes),
+                                0, UINT32_MAX, p.connection_generation);
+            }
+            continue;
+        }
         if (h.message_type == protocol::MessageType::RecognitionResult) { if (xQueueSend(result_queue_, &p, 0) != pdTRUE) metrics_.emit(h.image_id, "queue_congestion_count", 1, "count"); continue; }
         if (h.message_type == protocol::MessageType::Ping) { ble_.send_event(protocol::MessageType::Pong, h.request_id, h.image_id); continue; }
         if (h.message_type == protocol::MessageType::VadSet) {
