@@ -138,7 +138,17 @@ void SystemController::process_ppfr(const CaptureRequest& request, uint32_t imag
         buffers_.release_storage();
         // Keep the contiguous XGA decode allocation across replay requests because
         // model and JPEG work buffers can split the freed region later.
-        if (!ppfr_replay_rgb_) ppfr_replay_rgb_ = psram(SOURCE_BYTES).release();
+        if (!ppfr_replay_rgb_) {
+            ppfr_replay_rgb_ = psram(SOURCE_BYTES).release();
+            if (!ppfr_replay_rgb_) {
+                // Once Camera splits the adjacent free regions, TLSF can have an
+                // exact-size block at the previous 16-byte aligned address.
+                // memalign needs splitting slack, but malloc can reuse that block.
+                auto* exact = static_cast<uint8_t*>(heap_caps_malloc(SOURCE_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+                if (reinterpret_cast<uintptr_t>(exact) % 16 == 0) ppfr_replay_rgb_ = exact;
+                else heap_caps_free(exact);
+            }
+        }
         if (!ppfr_replay_rgb_) {
             ESP_LOGE(TAG, "replay buffer allocation failed bytes=%u largest=%u",
                      static_cast<unsigned>(SOURCE_BYTES),
